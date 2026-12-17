@@ -68,7 +68,162 @@ header p {
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<script src="https://unpkg.com/@tmcw/togeojson@5.8.1/dist/togeojson.umd.js"></script>
+
+<script>
+const map = L.map("map").setView([39.5, -98.35], 4);
+
+L.tileLayer(
+  "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+  {
+    attribution: "&copy; OpenStreetMap contributors",
+    maxZoom: 19
+  }
+).addTo(map);
+
+const kmzFile =
+  "./SOLA%20ApprovedDisapproved%20List%20of%20Churches%202.kmz";
+
+const status = document.getElementById("status");
+
+function escapeHTML(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[char]);
+}
+
+function findElements(parent, name) {
+  return Array.from(parent.getElementsByTagName("*"))
+    .filter(el => el.localName === name);
+}
+
+async function loadMap() {
+  try {
+    status.textContent = "Downloading congregation data...";
+
+    const response = await fetch(kmzFile);
+
+    if (!response.ok) {
+      throw new Error("Could not find the KMZ file. Check its location.");
+    }
+
+    const data = await response.arrayBuffer();
+    const zip = await JSZip.loadAsync(data);
+
+    const kmlPath = Object.keys(zip.files).find(name =>
+      name.toLowerCase().endsWith(".kml") &&
+      !zip.files[name].dir
+    );
+
+    if (!kmlPath) {
+      throw new Error("No KML file found inside the KMZ.");
+    }
+
+    const kmlText = await zip.files[kmlPath].async("text");
+
+    const xml = new DOMParser().parseFromString(
+      kmlText,
+      "application/xml"
+    );
+
+    if (xml.querySelector("parsererror")) {
+      throw new Error("Could not read the KML file.");
+    }
+
+    status.textContent = "Finding congregation locations...";
+
+    const placemarks = findElements(xml, "Placemark");
+
+    const markers = [];
+
+    placemarks.forEach(placemark => {
+
+      const nameElement = findElements(placemark, "name")[0];
+      const descElement = findElements(placemark, "description")[0];
+
+      const name = nameElement?.textContent?.trim()
+        || "Unnamed congregation";
+
+      const description = descElement?.textContent?.trim() || "";
+
+      const points = findElements(placemark, "Point");
+
+      if (!points.length) return;
+
+      const coordinateElement =
+        findElements(points[0], "coordinates")[0];
+
+      if (!coordinateElement) return;
+
+      const coordinateText = coordinateElement.textContent.trim();
+      const firstCoordinate = coordinateText.split(/\s+/)[0];
+      const parts = firstCoordinate.split(",");
+
+      const longitude = Number(parts[0]);
+      const latitude = Number(parts[1]);
+
+      if (!Number.isFinite(latitude) ||
+          !Number.isFinite(longitude) ||
+          Math.abs(latitude) > 90 ||
+          Math.abs(longitude) > 180) {
+        return;
+      }
+
+      const marker = L.circleMarker(
+        [latitude, longitude],
+        {
+          radius: 7,
+          color: "#243b60",
+          fillColor: "#3978c5",
+          fillOpacity: 0.9,
+          weight: 2
+        }
+      );
+
+      marker.bindPopup(`
+        <div class="marker-popup">
+          <strong>${escapeHTML(name)}</strong>
+          <hr>
+          ${escapeHTML(description)}
+        </div>
+      `);
+
+      markers.push(marker);
+    });
+
+    if (markers.length === 0) {
+      throw new Error(
+        "No congregation point locations were found in the KML."
+      );
+    }
+
+    const congregationLayer = L.featureGroup(markers).addTo(map);
+
+    status.textContent =
+      `Successfully loaded ${markers.length} congregation locations.`;
+
+    map.fitBounds(congregationLayer.getBounds(), {
+      padding: [25, 25],
+      maxZoom: 12
+    });
+
+    map.invalidateSize();
+
+  } catch (error) {
+
+    status.textContent = "Map loading error: " + error.message;
+
+    console.error(error);
+
+  }
+}
+
+loadMap();
+</script>
+
 
 <script>
 
@@ -86,7 +241,7 @@ L.tileLayer(
 
 // KMZ file path
 const kmzFile =
-  "./SOLA%20ApprovedDisapproved%20List%20of%20Churches%202.kmz";
+  "./SOLA%20Approved%2FDisapproved%20List%20of%20Churches%202.kmz";
 
 const status = document.getElementById("status");
 
