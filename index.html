@@ -10,6 +10,10 @@
 href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 
 <style>
+* {
+  box-sizing: border-box;
+}
+
 body {
   margin: 0;
   font-family: Arial, sans-serif;
@@ -21,8 +25,14 @@ header {
   padding: 16px;
 }
 
-header h2 { margin: 0 0 5px; }
-header p { margin: 0; font-size: 13px; }
+header h2 {
+  margin: 0 0 5px;
+}
+
+header p {
+  margin: 0;
+  font-size: 13px;
+}
 
 #status {
   padding: 12px;
@@ -32,7 +42,7 @@ header p { margin: 0; font-size: 13px; }
 
 #map {
   width: 100%;
-  height: calc(100dvh - 105px);
+  height: calc(100vh - 105px);
   min-height: 400px;
 }
 
@@ -50,7 +60,10 @@ header p { margin: 0; font-size: 13px; }
   <p>ELCA Congregation Directory</p>
 </header>
 
-<div id="status">Loading congregation data...</div>
+<div id="status" role="status">
+  Loading congregation data...
+</div>
+
 <div id="map"></div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -58,8 +71,11 @@ header p { margin: 0; font-size: 13px; }
 <script src="https://cdnjs.cloudflare.com/ajax/libs/togeojson/0.16.0/togeojson.umd.js"></script>
 
 <script>
+
+// Initialize map
 const map = L.map("map").setView([39.5, -98.35], 4);
 
+// Add map tiles
 L.tileLayer(
   "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
   {
@@ -68,9 +84,13 @@ L.tileLayer(
   }
 ).addTo(map);
 
+// KMZ file path
 const kmzFile =
-"SOLA%20ApprovedDisapproved%20List%20of%20Churches%202.kmz";
+  "./SOLA%20ApprovedDisapproved%20List%20of%20Churches%202.kmz";
 
+const status = document.getElementById("status");
+
+// Escape popup text
 function escapeHTML(value) {
   return String(value ?? "").replace(/[&<>"']/g, char => ({
     "&": "&amp;",
@@ -81,39 +101,75 @@ function escapeHTML(value) {
   })[char]);
 }
 
+// Load congregation data
 async function loadMap() {
+
   try {
+
+    status.textContent = "Downloading congregation data...";
+
     const response = await fetch(kmzFile);
 
     if (!response.ok) {
-      throw new Error("KMZ file not found. Check its GitHub path.");
+      throw new Error(
+        `KMZ download failed: HTTP ${response.status}. Check the file path.`
+      );
     }
 
     const data = await response.arrayBuffer();
+
+    if (!data.byteLength) {
+      throw new Error("The KMZ file is empty.");
+    }
+
+    status.textContent = "Reading KMZ archive...";
+
     const zip = await JSZip.loadAsync(data);
 
-    const kmlPath = Object.keys(zip.files).find(
-      name => name.toLowerCase().endsWith(".kml")
-        && !zip.files[name].dir
+    // Find KML file
+    const kmlFiles = Object.keys(zip.files).filter(name =>
+      name.toLowerCase().endsWith(".kml") &&
+      !zip.files[name].dir
     );
 
-    if (!kmlPath) {
+    if (kmlFiles.length === 0) {
       throw new Error("No KML file found inside the KMZ.");
     }
 
+    // Prefer doc.kml when available
+    const kmlPath =
+      kmlFiles.find(name => name.toLowerCase() === "doc.kml") ||
+      kmlFiles[0];
+
     const kmlText = await zip.files[kmlPath].async("text");
+
     const xml = new DOMParser().parseFromString(
-      kmlText, "application/xml"
+      kmlText,
+      "application/xml"
     );
 
     if (xml.querySelector("parsererror")) {
-      throw new Error("The KML file could not be read.");
+      throw new Error("Unable to parse the KML document.");
     }
 
+    // Convert KML to GeoJSON
     const geojson = toGeoJSON.kml(xml);
 
+    if (!geojson.features || geojson.features.length === 0) {
+      throw new Error("The KML contains no geographic features.");
+    }
+
+    status.textContent = "Adding congregations to map...";
+
+    // Create congregation layer
     const congregationLayer = L.geoJSON(geojson, {
+
+      filter: function(feature) {
+        return feature.geometry !== null;
+      },
+
       pointToLayer: function(feature, latlng) {
+
         return L.circleMarker(latlng, {
           radius: 7,
           color: "#243b60",
@@ -121,9 +177,11 @@ async function loadMap() {
           fillOpacity: 0.9,
           weight: 2
         });
+
       },
 
       onEachFeature: function(feature, layer) {
+
         const p = feature.properties || {};
 
         const name = p.name || "Unnamed congregation";
@@ -136,32 +194,48 @@ async function loadMap() {
             ${escapeHTML(description)}
           </div>
         `);
+
       }
+
     }).addTo(map);
 
-    const count = geojson.features.length;
+    // Count displayed features
+    const count = congregationLayer.getLayers().length;
 
-    document.getElementById("status").textContent =
-      `Loaded ${count} geographic features from your KMZ.`;
+    status.textContent =
+      `Successfully loaded ${count} congregation map features.`;
 
-    if (congregationLayer.getBounds().isValid()) {
-      map.fitBounds(congregationLayer.getBounds(), {
+    // Zoom to congregation locations
+    const bounds = congregationLayer.getBounds();
+
+    if (bounds.isValid()) {
+
+      map.fitBounds(bounds, {
         padding: [25, 25],
         maxZoom: 12
       });
+
     }
 
-  } catch (error) {
-    document.getElementById("status").textContent =
+    // Correct sizing after initialization
+    setTimeout(() => map.invalidateSize(), 100);
+
+  }
+
+  catch (error) {
+
+    status.textContent =
       "Map loading error: " + error.message;
 
-    console.error(error);
+    console.error("SOLA Map Error:", error);
+
   }
+
 }
 
 loadMap();
+
 </script>
 
 </body>
 </html>
-
