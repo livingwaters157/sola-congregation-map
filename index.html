@@ -140,7 +140,111 @@ function escapeHTML(value) {
 // LOAD KMZ FILE
 // ========================================
 
-async function loadMap() {
+
+function parseKML(xml) {
+
+  const features = [];
+
+  const placemarks = xml.getElementsByTagNameNS("*", "Placemark");
+
+  function getText(element, tag) {
+    const nodes = element.getElementsByTagNameNS("*", tag);
+    return nodes.length ? nodes[0].textContent.trim() : "";
+  }
+
+  function parseCoordinates(text) {
+    return text.trim().split(/\s+/).map(coord => {
+      const parts = coord.split(",").map(Number);
+      return [parts[0], parts[1]];
+    }).filter(coord =>
+      Number.isFinite(coord[0]) &&
+      Number.isFinite(coord[1])
+    );
+  }
+
+  for (const placemark of placemarks) {
+
+    const name = getText(placemark, "name");
+    const description = getText(placemark, "description");
+
+    const geometry = [];
+
+    const points = placemark.getElementsByTagNameNS("*", "Point");
+
+    for (const point of points) {
+      const coords = parseCoordinates(
+        getText(point, "coordinates")
+      );
+
+      if (coords.length) {
+        geometry.push({
+          type: "Point",
+          coordinates: coords[0]
+        });
+      }
+    }
+
+    const lines = placemark.getElementsByTagNameNS("*", "LineString");
+
+    for (const line of lines) {
+      const coords = parseCoordinates(
+        getText(line, "coordinates")
+      );
+
+      if (coords.length >= 2) {
+        geometry.push({
+          type: "LineString",
+          coordinates: coords
+        });
+      }
+    }
+
+    const polygons = placemark.getElementsByTagNameNS("*", "Polygon");
+
+    for (const polygon of polygons) {
+
+      const rings = polygon.getElementsByTagNameNS("*", "LinearRing");
+
+      const coordinates = [];
+
+      for (const ring of rings) {
+        const coords = parseCoordinates(
+          getText(ring, "coordinates")
+        );
+
+        if (coords.length >= 4) {
+          coordinates.push(coords);
+        }
+      }
+
+      if (coordinates.length) {
+        geometry.push({
+          type: "Polygon",
+          coordinates
+        });
+      }
+    }
+
+    for (const item of geometry) {
+      features.push({
+        type: "Feature",
+        properties: {
+          name: name,
+          description: description
+        },
+        geometry: item
+      });
+    }
+  }
+
+  return {
+    type: "FeatureCollection",
+    features: features
+  };
+}
+
+  
+  async function loadMap() {
 
   try {
 
