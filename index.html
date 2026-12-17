@@ -1,0 +1,57 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SOLA Congregation Map</title>
+
+<link rel="stylesheet"
+href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+<style>
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+}
+header {
+  background: #243b60;
+  color: white;
+  padding: 15px;
+}
+#map {
+  height: 85vh;
+  width: 100%;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+<h2>SOLA Congregation Map</h2>
+<p>ELCA Congregation Directory</p>
+</header>
+
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+const map = L.map('map').setView([39.5, -98.35], 4);
+
+L.tileLayer(
+'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+{
+  attribution: '&copy; OpenStreetMap contributors'
+}
+).addTo(map);
+
+// Test marker
+L.marker([41.8781, -87.6298])
+.addTo(map)
+.bindPopup('Test congregation location');
+</script>
+
+</body>
+</html>
