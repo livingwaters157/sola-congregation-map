@@ -17,8 +17,11 @@
   box-sizing: border-box;
 }
 
-body {
+html, body {
   margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
   font-family: Arial, sans-serif;
 }
 
@@ -39,8 +42,10 @@ header p {
 
 #status {
   padding: 12px;
-  background: white;
+  background: #f5f7fa;
+  color: #243b60;
   font-size: 14px;
+  border-bottom: 1px solid #ddd;
 }
 
 #map {
@@ -53,6 +58,18 @@ header p {
   min-width: 180px;
   max-width: 300px;
   overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.marker-popup strong {
+  font-size: 15px;
+  color: #243b60;
+}
+
+.marker-popup hr {
+  border: 0;
+  border-top: 1px solid #ddd;
+  margin: 8px 0;
 }
 </style>
 </head>
@@ -64,7 +81,7 @@ header p {
   <p>ELCA Congregation Directory</p>
 </header>
 
-<div id="status" role="status">
+<div id="status" role="status" aria-live="polite">
   Loading congregation data...
 </div>
 
@@ -77,10 +94,22 @@ header p {
 <script>
 
 // ========================================
+// CONFIGURATION
+// ========================================
+
+const kmzFile =
+  "./SOLA%20ApprovedDisapproved%20List%20of%20Churches%202.kmz";
+
+const status = document.getElementById("status");
+
+
+// ========================================
 // INITIALIZE MAP
 // ========================================
 
-const map = L.map("map").setView([39.5, -98.35], 4);
+const map = L.map("map", {
+  zoomControl: true
+}).setView([39.5, -98.35], 4);
 
 L.tileLayer(
   "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
@@ -89,19 +118,6 @@ L.tileLayer(
     maxZoom: 19
   }
 ).addTo(map);
-
-
-// ========================================
-// FILE LOCATION
-// ========================================
-
-// Make sure this matches the actual filename
-// and location of your KMZ file.
-
-const kmzFile =
-  "./SOLA%20ApprovedDisapproved%20List%20of%20Churches%202.kmz";
-
-const status = document.getElementById("status");
 
 
 // ========================================
@@ -131,32 +147,30 @@ async function loadMap() {
 
     status.textContent = "Downloading congregation data...";
 
+    // Download KMZ
+
     const response = await fetch(kmzFile);
 
     if (!response.ok) {
-
       throw new Error(
-        `KMZ download failed: HTTP ${response.status}. Check the filename and file location.`
+        `KMZ download failed: HTTP ${response.status}. Check the filename and location.`
       );
-
     }
 
     const data = await response.arrayBuffer();
 
     if (!data.byteLength) {
-
       throw new Error("The KMZ file is empty.");
-
     }
+
+
+    // ========================================
+    // READ ZIP ARCHIVE
+    // ========================================
 
     status.textContent = "Reading KMZ archive...";
 
     const zip = await JSZip.loadAsync(data);
-
-
-    // ========================================
-    // FIND KML FILE
-    // ========================================
 
     const kmlFiles = Object.keys(zip.files).filter(name =>
       name.toLowerCase().endsWith(".kml") &&
@@ -164,9 +178,7 @@ async function loadMap() {
     );
 
     if (kmlFiles.length === 0) {
-
-      throw new Error("No KML file found inside the KMZ.");
-
+      throw new Error("No KML file found inside the KMZ archive.");
     }
 
     // Prefer doc.kml
@@ -178,7 +190,7 @@ async function loadMap() {
 
 
     // ========================================
-    // READ KML
+    // EXTRACT KML
     // ========================================
 
     status.textContent = "Extracting congregation locations...";
@@ -191,9 +203,7 @@ async function loadMap() {
     );
 
     if (xml.querySelector("parsererror")) {
-
       throw new Error("Unable to parse the KML document.");
-
     }
 
 
@@ -201,23 +211,25 @@ async function loadMap() {
     // CONVERT KML TO GEOJSON
     // ========================================
 
-    if (typeof toGeoJSON === "undefined") {
-
+    if (
+      typeof toGeoJSON === "undefined" ||
+      typeof toGeoJSON.kml !== "function"
+    ) {
       throw new Error("The KML conversion library did not load.");
-
     }
 
     const geojson = toGeoJSON.kml(xml);
 
-    if (!geojson.features || geojson.features.length === 0) {
-
+    if (
+      !geojson.features ||
+      geojson.features.length === 0
+    ) {
       throw new Error("The KML contains no geographic features.");
-
     }
 
 
     // ========================================
-    // ADD CONGREGATIONS TO MAP
+    // CREATE MAP LAYER
     // ========================================
 
     status.textContent = "Adding congregations to map...";
@@ -226,7 +238,10 @@ async function loadMap() {
 
       filter: function(feature) {
 
-        return feature.geometry !== null;
+        return (
+          feature.geometry !== null &&
+          feature.geometry !== undefined
+        );
 
       },
 
@@ -262,16 +277,20 @@ async function loadMap() {
         const properties = feature.properties || {};
 
         const name =
-          properties.name || "Unnamed congregation";
+          properties.name ||
+          properties.Name ||
+          "Unnamed congregation";
 
         const description =
-          properties.description || "";
+          properties.description ||
+          properties.Description ||
+          "";
 
         const popupContent = `
           <div class="marker-popup">
             <strong>${escapeHTML(name)}</strong>
             <hr>
-            ${escapeHTML(description)}
+            ${escapeHTML(description) || "No additional information available."}
           </div>
         `;
 
@@ -279,19 +298,19 @@ async function loadMap() {
 
       }
 
-    }).addTo(map);
+    });
+
+    congregationLayer.addTo(map);
 
 
     // ========================================
-    // COUNT LOCATIONS
+    // COUNT CONGREGATIONS
     // ========================================
 
     const count = congregationLayer.getLayers().length;
 
     if (count === 0) {
-
       throw new Error("No valid geographic features were found.");
-
     }
 
 
@@ -312,20 +331,19 @@ async function loadMap() {
     if (bounds.isValid()) {
 
       map.fitBounds(bounds, {
-
         padding: [25, 25],
         maxZoom: 12
-
       });
 
     }
 
-    // Refresh map sizing
+
+    // ========================================
+    // REFRESH MAP
+    // ========================================
 
     requestAnimationFrame(() => {
-
       map.invalidateSize();
-
     });
 
   }
