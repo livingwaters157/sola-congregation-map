@@ -89,7 +89,6 @@ header p {
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/togeojson/0.16.0/togeojson.umd.js"></script>
 
 <script>
 
@@ -206,19 +205,13 @@ async function loadMap() {
       throw new Error("Unable to parse the KML document.");
     }
 
-
+const geojson = parseKML(xml);
+  
     // ========================================
     // CONVERT KML TO GEOJSON
     // ========================================
 
-    if (
-      typeof toGeoJSON === "undefined" ||
-      typeof toGeoJSON.kml !== "function"
-    ) {
-      throw new Error("The KML conversion library did not load.");
-    }
-
-    const geojson = toGeoJSON.kml(xml);
+  
 
     if (
       !geojson.features ||
